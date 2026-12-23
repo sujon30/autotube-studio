@@ -117,7 +117,7 @@ class EngineManager:
         self.voice_template = root / "templates" / "voice.md"
 
     def list_engines(self, gemini_ready: bool = False) -> list[dict[str, Any]]:
-        mode = "gemini-2.5-flash" if gemini_ready else "rules/offline"
+        mode = "gemini-3.5-flash-lite" if gemini_ready else "rules/offline"
         return [{**item, "mode": mode} for item in ENGINE_CATALOG]
 
     def get_engine(self, engine_id: str) -> dict[str, Any]:
@@ -436,7 +436,7 @@ class EngineManager:
         return {
             "engine_id": engine_id,
             "agent": meta,
-            "mode": "gemini-2.5-flash",
+            "mode": "gemini-3.5-flash-lite",
             "reply": ai_text,
             "spoken_reply": _clean_for_speech(ai_text),
             "tool_data": tool_output,
