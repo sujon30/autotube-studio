@@ -124,7 +124,7 @@ def health():
         "app": "AutoTube AI Studio",
         "model": GEMINI_MODEL,
         "gemini_configured": gemini_ready,
-        "mode": "gemini-2.5-flash" if gemini_ready else "offline-rules",
+        "mode": "gemini-3.5-flash-lite" if gemini_ready else "offline-rules",
         "agents_count": len(ENGINE_CATALOG),
         "auto_loop": True,
     }
