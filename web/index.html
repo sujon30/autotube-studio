@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827"><link rel="manifest" href="/manifest.json"><title>AutoTube AI</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0c1320;color:#edf2fa;font:15px system-ui,Arial}header{padding:18px 16px;background:#141f31;position:sticky;top:0;z-index:2;border-bottom:1px solid #26364c}h1{margin:0;font-size:21px}.sub{color:#9eacc0;font-size:12px;margin-top:4px}.wrap{max-width:760px;margin:auto;padding:14px}.panel{background:#142034;border:1px solid #26364c;border-radius:14px;padding:14px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.engine{background:#1b2a40;border:1px solid #30435e;border-radius:12px;padding:12px;color:#eef;min-height:85px;text-align:left}.engine b{display:block;margin-bottom:5px}.engine small{color:#aab9ce}.engine.active{border-color:#69a8ff;background:#203653}label{display:block;color:#b8c7d9;margin:10px 0 5px}input,textarea{width:100%;padding:12px;border-radius:9px;border:1px solid #40516b;background:#0e1929;color:white;font:inherit}textarea{min-height:130px;resize:vertical}button.primary{background:#3b82f6;color:white;border:0;border-radius:10px;padding:13px 17px;font-weight:700;width:100%;margin-top:12px}button.secondary{background:#27364d;color:#fff;border:1px solid #40516b;border-radius:9px;padding:10px}.result{white-space:pre-wrap;overflow-wrap:anywhere;background:#0a1422;border:1px solid #2a3b53;padding:12px;border-radius:10px;min-height:65px}.muted{color:#9eacc0;font-size:12px}.row{display:flex;gap:8px;align-items:center}.row input{flex:1}#status{font-size:12px;color:#a9bad0;margin-top:8px}@media(max-width:390px){.grid{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>▶ AutoTube AI</h1><div class="sub">১১টি YouTube workflow · Offline rules · Optional AI connection</div></header>
+<main class="wrap">
+<section class="panel"><b>Backend connection</b><div class="muted">API server URL দিন (যেমন আপনার Render URL)। API Key এখানে লাগবে না; URL ফাঁকা থাকলে Engine চলবে না।</div>
+<label>Backend URL</label><div class="row"><input id="api" placeholder="https://your-api.example.com"><button class="secondary" id="save">Save</button></div><div id="status">Backend not configured</div></section>
+<section class="panel"><b>একটি Engine বেছে নিন</b><div id="engines" class="grid"></div></section>
+<section class="panel"><b id="selected">Engine input</b><label>Prompt / বিষয়</label><textarea id="prompt" placeholder="আপনার ভিডিওর বিষয়, কমেন্ট, অথবা নির্দেশনা লিখুন..."></textarea>
+<label>অতিরিক্ত তথ্য (ঐচ্ছিক JSON)</label><textarea id="context" placeholder='{"transcript":"00:00 Intro..."}' style="min-height:75px"></textarea>
+<button class="primary" id="run">Run Engine</button></section>
+<section class="panel"><b>Result</b><div id="result" class="result">এখানে ফলাফল দেখাবে।</div><button class="secondary" id="copy">Copy result</button><div class="muted">প্রকাশ, কমেন্ট পোস্ট বা ভিডিও পরিবর্তন স্বয়ংক্রিয়ভাবে হবে না। আগে ফলাফল যাচাই করুন।</div></section>
+</main>
+<script>
+const items=[
+["yt-audit","Channel Audit","চ্যানেল অডিট"],["yt-chapters","Chapters","ভিডিও অধ্যায়"],["yt-comment","Comment Manager","কমেন্ট সাজানো"],["yt-edit","Edit Decision List","Dead air ও কাট"],["yt-package","Title & Thumbnail","টাইটেল যাচাই"],["yt-plan","Content Planner","কনটেন্ট পরিকল্পনা"],["yt-retention","Retention Analyzer","দর্শক ধরে রাখা"],["yt-script","Script Writer","স্ক্রিপ্ট ও Hook"],["yt-seo","YouTube SEO","SEO লেখা"],["yt-shorts","Shorts Finder","Shorts খোঁজা"],["yt-viral","Viral Research","ভিডিও তুলনা"]];
+let chosen="yt-script";const $=id=>document.getElementById(id);
+function base(){return $("api").value.trim().replace(/\/+$/,"")}
+function render(){ $("engines").innerHTML=items.map(x=>`<button class="engine ${chosen===x[0]?'active':''}" data-id="${x[0]}"><b>${x[1]}</b><small>${x[2]}</small></button>`).join("");document.querySelectorAll(".engine").forEach(b=>b.onclick=()=>{chosen=b.dataset.id;$("selected").textContent=items.find(x=>x[0]===chosen)[1];render()})}
+$("api").value=localStorage.getItem("autotube_api")||"";$("save").onclick=()=>{localStorage.setItem("autotube_api",base());$("status").textContent=base()?"Saved: "+base():"Backend not configured"};render();
+$("run").onclick=async()=>{if(!base()){ $("result").textContent="প্রথমে Backend URL সেট করুন। API Key ছাড়াই নিয়মভিত্তিক Engine চালাতে Backend দরকার।";return}
+let context={};try{context=$("context").value.trim()?JSON.parse($("context").value):{}}catch(e){$("result").textContent="অতিরিক্ত তথ্যের JSON ভুল হয়েছে।";return}
+$("result").textContent="Running...";try{let r=await fetch(base()+"/api/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({engine_id:chosen,prompt:$("prompt").value,context})});let d=await r.json();if(!r.ok)throw new Error(d.detail||"Request failed");$("result").textContent=JSON.stringify(d.result,null,2)}catch(e){$("result").textContent="ত্রুটি: "+e.message+"\\nBackend চালু আছে কি না এবং URL সঠিক কি না দেখুন।"}};
+$("copy").onclick=()=>navigator.clipboard?.writeText($("result").textContent);
+if("serviceWorker"in navigator && location.protocol==="https:")navigator.serviceWorker.register("/sw.js").catch(()=>{});
+</script></body></html>
