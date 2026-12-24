@@ -46,7 +46,7 @@ Then open the deployed root URL and save the same URL in the app's Backend URL f
 2. Open the repository's **Actions** tab.
 3. Select **Build Android APK**.
 4. Tap **Run workflow** (or push a change to `web/`).
-5. Open the completed workflow run, scroll to **Artifacts**, download `AutoTube-AI-debug-apk`.
+5. Open the completed workflow run, scroll to **Artifacts**, download `AutoTube-AI-APK`.
 6. Extract the downloaded artifact ZIP and install `app-debug.apk` on your Android phone. Allow installation from that source if Android asks.
 
 GitHub-hosted runner quotas and policy apply. The generated debug APK is for testing, not a Play Store release. A signed release APK/AAB needs a signing key and secure GitHub secrets.
@@ -64,6 +64,37 @@ GitHub-hosted runner quotas and policy apply. The generated debug APK is for tes
 - `yt-plan`: enter niche, capacity and existing work
 - `yt-audit`: enter channel context (starter returns checklist)
 - `yt-shorts`: enter timestamped transcript (candidate starts only)
+
+## Configuration (environment variables)
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `GEMINI_API_KEY` | unset | Enables AI answers. Without it the app uses offline rules. |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini model code (stable, per Google's model docs). |
+| `AUTO_LOOP_ENABLED` | `1` | Set to `0` to stop the timed agent check-ins, which spend Gemini quota. |
+| `AUTO_LOOP_MINUTES` | `10` | Interval between timed check-ins (minimum 1). |
+| `MASTER_CHECK_MINUTES` | `15` | How often the Master AI self-checks and repairs. Makes no Gemini calls. |
+
+Android APK: the app runs inside a WebView and cannot reach the backend by default. Open ⚙️ Setup and paste your deployed backend URL.
+
+## Master AI (self-check, repair, learn, explain)
+
+The Master AI is a built-in agent (`master_agent.py`). Talk to it from the meeting chat, or use the 🧠 মাস্টার চেক and 📋 রিপোর্ট buttons.
+
+What it does:
+
+- **Checks itself:** runs every engine on fixed test inputs, and checks the saved state, the data folder, stuck agents and recent errors.
+- **Repairs itself, safely:** only whitelisted, reversible fixes. It resets stuck agents, moves a corrupt state file aside (keeping a backup) and recreates the data folder. It never rewrites code on the running server.
+- **Learns from you:** type `শেখো: <instruction>` to save a standing rule. 👍 and 👎 feedback also teaches it; a 👎 with a note becomes a rule. The most relevant rules are added to every agent's prompt. This is retrieval-based memory, not retraining the model.
+- **Explains step by step:** for any problem it cannot fix itself, it gives numbered, beginner-level steps.
+- **Reports:** one status view across all engines.
+
+Endpoints: `GET /api/master/diagnose`, `POST /api/master/heal`, `POST /api/master/ask`, `GET /api/master/report`, `POST /api/master/teach`, `GET /api/master/lessons`, `POST /api/master/feedback`.
+
+Limits to know:
+
+- Code bugs still need a human to commit the fix. The Master explains the fix; it does not push code.
+- Lessons and feedback live in `data/`. On Render's free plan, the disk is reset when the service restarts, so lessons can be lost. Keep a backup of `data/master_kb.json` if you need them long term.
 
 ## Security before public launch
 

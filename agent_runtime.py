@@ -3,7 +3,7 @@ import os
 from typing import Any, Optional
 import httpx
 
- GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 
 
@@ -22,7 +22,7 @@ async def call_gemini(
     temperature: float = 0.6,
     max_output_tokens: int = 1600,
 ) -> str:
-    """Call Gemini 2.5 Flash REST API asynchronously using httpx."""
+    """Call the Gemini REST API (GEMINI_MODEL) asynchronously using httpx."""
     if not api_key:
         raise ValueError("GEMINI_API_KEY is not configured.")
 
@@ -85,7 +85,7 @@ async def route_agents_with_gemini(
     agent_catalog: list[dict[str, str]],
     api_key: str,
 ) -> list[str]:
-    """Use Gemini 2.5 Flash as Meeting Director to pick 1-4 best agents for the user's command."""
+    """Use Gemini (GEMINI_MODEL) as Meeting Director to pick 1-4 best agents for the user's command."""
     all_ids = [a["id"] for a in agent_catalog]
     if not api_key:
         return route_agents_offline(command, all_ids)

@@ -300,6 +300,8 @@
     </div>
     <div class="top-actions">
       <span id="timer" class="pill">00:00</span>
+      <button class="btn" id="masterBtn" title="মাস্টার এআই সিস্টেম চেক ও নিজে থেকে মেরামত করবে">🧠 মাস্টার চেক</button>
+      <button class="btn" id="reportBtn" title="সব এজেন্টের রিপোর্ট দেখুন">📋 রিপোর্ট</button>
       <button class="btn green" id="standupBtn" title="সব এজেন্টের চ্যানেল আপডেট নিন">🔄 Standup</button>
       <button class="btn" id="openSettings">⚙️ Setup</button>
     </div>
@@ -393,7 +395,7 @@
   <div class="dock">
     <div class="dock-inner">
       <button id="micBtn" class="mic-btn" title="ভয়েসে কমান্ড দিন">🎙️</button>
-      <input id="cmdInput" placeholder="মিটিংয়ে বাংলা বা ইংরেজিতে কমান্ড দিন (অথবা মাইকে বলুন)..." />
+      <input id="cmdInput" placeholder="কমান্ড দিন, যেমন: স্ক্রিপ্ট লেখো / শেখো: ভিডিও ৮ মিনিটের হবে / সমস্যা আছে কি? (অথবা মাইকে বলুন)..." />
       <button id="sendBtn" class="btn primary" style="padding:10px 14px">Send</button>
     </div>
   </div>
@@ -442,6 +444,9 @@
     function getApiBase() {
       const saved = (localStorage.getItem("autotube_api") || "").trim().replace(/\/+$/, "");
       if (saved) return saved;
+      // In the Android (Capacitor) APK the page origin is https://localhost, not the backend,
+      // so the user must set the Backend URL in Setup instead of calling itself.
+      if (window.Capacitor) return "";
       if (location.protocol.startsWith("http")) return location.origin;
       return "";
     }
@@ -577,6 +582,9 @@
             <div class="msg-actions">
               <button class="mini-btn" onclick='speakText(${JSON.stringify(m.spoken_text || m.text)})'>🔊 শুনুন</button>
               <button class="mini-btn" onclick='navigator.clipboard?.writeText(${JSON.stringify(m.text)})'>📋 Copy</button>
+              ${m.kind === "user" ? "" : `
+                <button class="mini-btn" title="ভালো হয়েছে" onclick="sendFeedback('${m.id}', 1)">👍</button>
+                <button class="mini-btn" title="ভালো হয়নি, কী ভুল ছিল লিখুন" onclick="sendFeedback('${m.id}', -1)">👎</button>`}
             </div>
           </div>`;
       }).join("");
@@ -594,8 +602,13 @@
         ...options,
         headers: { "Content-Type": "application/json", ...(options.headers || {}) },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Request failed");
+      // Non-JSON bodies (e.g. a proxy/hosting error page while the server wakes up) must not
+      // surface as a cryptic JSON parse error.
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const detail = typeof data.detail === "string" ? data.detail : "";
+        throw new Error(detail || `Backend error (HTTP ${res.status})`);
+      }
       return data;
     }
 
@@ -603,7 +616,7 @@
       try {
         const health = await apiFetch("/api/health");
         const hasKey = health.gemini_configured || Boolean(getLocalGeminiKey());
-        $("connPill").textContent = hasKey ? "● Gemini 2.5 Live" : "● Offline Rules";
+        $("connPill").textContent = hasKey ? "● Gemini Live" : "● Offline Rules";
         $("connPill").className = hasKey ? "pill ok" : "pill warn";
 
         const eng = await apiFetch("/api/engines");
@@ -667,6 +680,46 @@
 
     $("sendBtn").onclick = sendMeetingCommand;
     $("cmdInput").addEventListener("keydown", e => { if (e.key === "Enter") sendMeetingCommand(); });
+
+    // Quick commands to the Master AI (diagnose, self-repair, report).
+    async function sendMasterCommand(cmd) {
+      try {
+        const data = await apiFetch("/api/meeting/command", {
+          method: "POST",
+          body: JSON.stringify({ command: cmd, target_agent: "master", language: $("langSelect").value, gemini_key: getLocalGeminiKey() || null }),
+        });
+        agentStates = data.agent_states || agentStates;
+        renderGrid();
+        const feedData = await apiFetch("/api/meeting/feed");
+        renderFeed(feedData.feed || []);
+        if (autoSpeak && data.replies && data.replies.length) {
+          const first = data.replies[0];
+          if (first.id !== lastSpokenId) { lastSpokenId = first.id; speakText(first.spoken_text || first.text); }
+        }
+      } catch (err) {
+        alert("Master error: " + err.message);
+      }
+    }
+    $("masterBtn").onclick = () => sendMasterCommand("মাস্টার চেক করো এবং সমস্যা থাকলে ঠিক করো");
+    $("reportBtn").onclick = () => sendMasterCommand("সবার রিপোর্ট দাও");
+
+    // Feedback teaches the Master: 👍 keeps the style, 👎 with a note becomes a standing instruction.
+    async function sendFeedback(messageId, score) {
+      let note = "";
+      if (score < 0) {
+        note = window.prompt("কী ভুল ছিল? এক লাইনে লিখুন (এটি ভবিষ্যতের জন্য শেখা হবে):") || "";
+      }
+      try {
+        await apiFetch("/api/master/feedback", {
+          method: "POST",
+          body: JSON.stringify({ message_id: messageId, score, note }),
+        });
+        alert(score > 0 ? "ধন্যবাদ! এই ধরনের উত্তর আরও ভালোভাবে দেওয়ার চেষ্টা হবে।" : "ধন্যবাদ! পরের বার এটি মাথায় রাখা হবে।");
+      } catch (err) {
+        alert("Feedback error: " + err.message);
+      }
+    }
+    window.sendFeedback = sendFeedback;
 
     $("standupBtn").onclick = async () => {
       $("standupBtn").textContent = "⏳ Running...";
@@ -741,7 +794,7 @@
 
     // Settings Modal
     $("openSettings").onclick = () => {
-      $("apiUrlInput").value = localStorage.getItem("autotube_api") || (location.protocol.startsWith("http") ? location.origin : "");
+      $("apiUrlInput").value = localStorage.getItem("autotube_api") || getApiBase();
       $("geminiKeyInput").value = getLocalGeminiKey();
       $("settingsModal").classList.remove("hidden");
     };

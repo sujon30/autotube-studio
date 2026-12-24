@@ -115,6 +115,16 @@ class EngineManager:
         self.root = root
         self.skills = root / "skills"
         self.voice_template = root / "templates" / "voice.md"
+        # Set by main.py: returns the creator's relevant standing instructions for a query.
+        self.lesson_provider = None
+
+    def _lessons_for(self, query: str) -> list[str]:
+        if self.lesson_provider is None:
+            return []
+        try:
+            return list(self.lesson_provider(query))
+        except Exception:
+            return []
 
     def list_engines(self, gemini_ready: bool = False) -> list[dict[str, Any]]:
         mode = "gemini-3.5-flash-lite" if gemini_ready else "rules/offline"
@@ -175,7 +185,7 @@ class EngineManager:
                 scored.append({"hook": h, "score": verdict, "band": m.band(verdict), "formula": formula})
             scored.sort(key=lambda x: x["score"], reverse=True)
             return {
-                "notice": "Offline rule-based draft; add GEMINI_API_KEY for full Gemini 2.5 AI.",
+                "notice": "Offline rule-based draft; add GEMINI_API_KEY for full AI answers.",
                 "top_hooks": scored[:2],
                 "outline": [
                     {"beat": "Hook (0-15s)", "on_screen": "Show the result or problem immediately."},
@@ -368,7 +378,7 @@ class EngineManager:
         api_key_override: Optional[str] = None,
         meeting_mode: bool = False,
     ) -> dict[str, Any]:
-        """Run an AI Agent powered by Gemini 2.5 Flash + skill docs + Python tool grounding."""
+        """Run an AI Agent powered by Gemini (GEMINI_MODEL) + skill docs + Python tool grounding."""
         meta = self.get_engine(engine_id)
         c = context or {}
         p = (prompt or "").strip()
@@ -377,7 +387,8 @@ class EngineManager:
         tool_output: Any = None
         try:
             tool_output = self.run_rules(engine_id, p, c)
-        except ValueError:
+        except Exception:
+            # Bad or missing tool input must never take down the agent; the AI still answers without tool data.
             tool_output = None
 
         api_key = resolve_api_key(api_key_override)
@@ -417,10 +428,17 @@ class EngineManager:
             else "Provide a thorough, well-structured, practical deliverable."
         )
 
+        lessons = self._lessons_for(p or engine_id)
+        lessons_block = (
+            "=== CREATOR'S TRAINED INSTRUCTIONS (follow these) ===\n" + "\n".join(f"- {x}" for x in lessons) + "\n\n"
+            if lessons else ""
+        )
+
         system_prompt = (
             f"You are {meta['name']} ({meta['bn_role']}), an elite YouTube AI specialist in AutoTube AI Studio.\n"
             f"{lang_rule}\n{style_rule}\n"
             "Never invent fake analytics numbers. If data is missing, say what is needed.\n\n"
+            f"{lessons_block}"
             f"=== CHANNEL PROFILE ===\n{channel_json}\n\n"
             f"=== VOICE GUIDELINES ===\n{voice_doc}\n\n"
             f"=== SKILL INSTRUCTIONS ({engine_id}) ===\n{skill_doc}"

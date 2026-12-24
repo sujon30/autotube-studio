@@ -1,5 +1,6 @@
 import asyncio
-from contextlib import asynccontextmanager
+import os
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Optional
 
@@ -10,14 +11,35 @@ from pydantic import BaseModel, Field
 
 from agent_runtime import GEMINI_MODEL, resolve_api_key, route_agents_with_gemini
 from engine_manager import ENGINE_CATALOG, EngineManager
+from master_agent import MasterAgent
 from meeting_store import MeetingStore
 
 BASE_DIR = Path(__file__).resolve().parent
 manager = EngineManager(BASE_DIR)
 store = MeetingStore(BASE_DIR, [e["id"] for e in ENGINE_CATALOG])
+master = MasterAgent(BASE_DIR, manager, store)
+manager.lesson_provider = master.relevant_lessons
 
 STANDUP_ROTATION = ["yt-audit", "yt-plan", "yt-viral", "yt-script", "yt-seo", "yt-package"]
 _standup_index = 0
+
+# Agent check-ins call Gemini on a timer, so they spend API quota even when nobody is using the app.
+# AUTO_LOOP_ENABLED=0 turns them off; AUTO_LOOP_MINUTES sets the interval (default 10).
+AUTO_LOOP_ENABLED = os.getenv("AUTO_LOOP_ENABLED", "1").strip().lower() in {"1", "true", "yes", "on"}
+try:
+    AUTO_LOOP_MINUTES = max(1, int(os.getenv("AUTO_LOOP_MINUTES", "10")))
+except ValueError:
+    AUTO_LOOP_MINUTES = 10
+
+# Master self-check runs on its own timer. It makes no Gemini calls, so it costs no quota.
+try:
+    MASTER_CHECK_MINUTES = max(1, int(os.getenv("MASTER_CHECK_MINUTES", "15")))
+except ValueError:
+    MASTER_CHECK_MINUTES = 15
+
+MASTER_WORDS = ("master", "মাস্টার", "diagnose", "সিস্টেম", "ত্রুটি", "error", "কাজ করছে না", "সমস্যা", "মেরামত")
+REPORT_WORDS = ("report", "রিপোর্ট", "status", "স্ট্যাটাস", "সবার অবস্থা")
+TEACH_PREFIXES = ("শেখো:", "শেখাও:", "learn:", "teach:")
 
 
 async def _run_proactive_tick(agent_ids: list[str], api_key_override: Optional[str] = None) -> list[dict[str, Any]]:
@@ -51,12 +73,24 @@ async def _run_proactive_tick(agent_ids: list[str], api_key_override: Optional[s
             )
             created.append(msg)
         except Exception as exc:
+            master.record_error(f"standup:{aid}", exc)
             store.set_agent_state(aid, "idle", f"Standby ({exc})")
     return created
 
 
+async def _master_check_loop() -> None:
+    """Master self-check: repairs stuck state and tidies lessons. No Gemini calls."""
+    await asyncio.sleep(15)
+    while True:
+        try:
+            master.background_tick()
+        except Exception as exc:
+            master.record_error("master:tick", exc)
+        await asyncio.sleep(MASTER_CHECK_MINUTES * 60)
+
+
 async def _autonomous_channel_loop() -> None:
-    """Background loop: while server is awake, an agent posts a channel check-in every 10 minutes."""
+    """Background loop: while server is awake, an agent posts a channel check-in every AUTO_LOOP_MINUTES."""
     global _standup_index
     await asyncio.sleep(20)
     while True:
@@ -64,21 +98,27 @@ async def _autonomous_channel_loop() -> None:
             aid = STANDUP_ROTATION[_standup_index % len(STANDUP_ROTATION)]
             _standup_index += 1
             await _run_proactive_tick([aid])
-        except Exception:
-            pass
-        await asyncio.sleep(600)
+        except Exception as exc:
+            master.record_error("autoloop", exc)
+        await asyncio.sleep(AUTO_LOOP_MINUTES * 60)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    task = asyncio.create_task(_autonomous_channel_loop())
+    tasks = [asyncio.create_task(_master_check_loop())]
+    if AUTO_LOOP_ENABLED:
+        tasks.append(asyncio.create_task(_autonomous_channel_loop()))
     try:
         yield
     finally:
-        task.cancel()
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
 
 
-app = FastAPI(title="AutoTube AI Studio", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="AutoTube AI Studio", version="2.1.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -116,6 +156,36 @@ class StandupRequest(BaseModel):
     gemini_key: Optional[str] = None
 
 
+class HealRequest(BaseModel):
+    actions: Optional[list[str]] = None
+
+
+class AskRequest(BaseModel):
+    question: str = ""
+    gemini_key: Optional[str] = None
+
+
+class TeachRequest(BaseModel):
+    instruction: str
+
+
+class FeedbackRequest(BaseModel):
+    message_id: str
+    score: int
+    note: str = ""
+
+
+def _master_message(reply_text: str, spoken: str, kind: str = "master"):
+    return store.add_message(
+        sender_id="master",
+        sender_name="Master AI",
+        sender_role="মাস্টার এজেন্ট",
+        text=reply_text,
+        spoken_text=spoken,
+        kind=kind,
+    )
+
+
 @app.get("/api/health")
 def health():
     gemini_ready = bool(resolve_api_key())
@@ -124,9 +194,11 @@ def health():
         "app": "AutoTube AI Studio",
         "model": GEMINI_MODEL,
         "gemini_configured": gemini_ready,
-        "mode": "gemini-3.5-flash-lite" if gemini_ready else "offline-rules",
+        "mode": GEMINI_MODEL if gemini_ready else "offline-rules",
         "agents_count": len(ENGINE_CATALOG),
-        "auto_loop": True,
+        "auto_loop": AUTO_LOOP_ENABLED,
+        "auto_loop_minutes": AUTO_LOOP_MINUTES,
+        "master_check_minutes": MASTER_CHECK_MINUTES,
     }
 
 
@@ -136,7 +208,11 @@ def engines():
     items = manager.list_engines(gemini_ready=gemini_ready)
     for item in items:
         item["live"] = store.agent_states.get(item["id"], {})
-    return {"count": len(items), "engines": items}
+    return {
+        "count": len(items),
+        "engines": items,
+        "master": {"id": "master", "name": "Master AI", "bn_role": "মাস্টার এজেন্ট", "kind": "master"},
+    }
 
 
 @app.post("/api/run")
@@ -158,6 +234,7 @@ async def run_engine(req: RunRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
+        master.record_error(f"run:{req.engine_id}", exc)
         raise HTTPException(status_code=500, detail=f"Agent failed: {exc}") from exc
 
 
@@ -173,8 +250,8 @@ def save_channel(req: ChannelProfileRequest):
         sender_id="director",
         sender_name="Meeting Director",
         sender_role="AutoTube Lead",
-        text=f"চ্যানেল প্রোফাইল আপডেট হয়েছে: {updated.get('name')} ({updated.get('niche')})। সব এজেন্ট এখন এই তথ্য অনুযায়ী কাজ করবে।",
-        spoken_text=f"চ্যানেল প্রোফাইল আপডেট হয়েছে: {updated.get('name')}।",
+        text=f"চ্যানেল প্রোফাইল আপডেট হয়েছে: {updated.get('name')} ({updated.get('niche')})। সব এজেন্ট এখন এই তথ্য অনুযায়ী কাজ করবে।",
+        spoken_text=f"চ্যানেল প্রোফাইল আপডেট হয়েছে: {updated.get('name')}।",
         kind="director",
     )
     return {"channel": updated}
@@ -204,10 +281,36 @@ async def meeting_command(req: MeetingCommandRequest):
         spoken_text=cmd,
         kind="user",
     )
-
     api_key = resolve_api_key(req.gemini_key)
+    low = cmd.lower()
+
+    # Teach the master a standing instruction: "শেখো: ...".
+    teach = next((p for p in TEACH_PREFIXES if low.startswith(p)), None)
+    if teach:
+        try:
+            lesson = master.add_lesson(cmd[len(teach):], source="chat")
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        text = f"শিখে নিলাম: {lesson['text']}\nএখন থেকে সব এজেন্ট এই নির্দেশনা মেনে কাজ করবে।"
+        msg = _master_message(text, "শিখে নিলাম।", kind="master")
+        return {"user_message": user_msg, "selected_agents": ["master"], "replies": [msg], "agent_states": store.agent_states}
+
+    # Master: diagnose, self-repair, explain, answer.
+    if req.target_agent == "master" or any(w in low for w in MASTER_WORDS):
+        res = await master.ask(cmd, api_key)
+        msg = _master_message(res["reply"], res["spoken_reply"])
+        return {"user_message": user_msg, "selected_agents": ["master"], "replies": [msg], "agent_states": store.agent_states, "master": res}
+
+    if any(w in low for w in REPORT_WORDS):
+        text = master.report_text()
+        msg = _master_message(text, text[:300])
+        return {"user_message": user_msg, "selected_agents": ["master"], "replies": [msg], "agent_states": store.agent_states}
+
     if req.target_agent and req.target_agent != "auto":
-        manager.get_engine(req.target_agent)
+        try:
+            manager.get_engine(req.target_agent)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         selected_ids = [req.target_agent]
     else:
         selected_ids = await route_agents_with_gemini(cmd, ENGINE_CATALOG, api_key)
@@ -236,13 +339,14 @@ async def meeting_command(req: MeetingCommandRequest):
                 kind="agent",
             )
         except Exception as exc:
+            master.record_error(f"meeting:{aid}", exc)
             store.set_agent_state(aid, "idle", f"Error: {exc}")
             return store.add_message(
                 sender_id=aid,
                 sender_name=meta["name"],
                 sender_role=meta["bn_role"],
-                text=f"দুঃখিত, এই মুহূর্তে উত্তর তৈরি করা যায়নি: {exc}",
-                spoken_text="দুঃখিত, এই মুহূর্তে উত্তর তৈরি করা যায়নি।",
+                text=f"দুঃখিত, এই মুহূর্তে উত্তর তৈরি করা যায়নি: {exc}",
+                spoken_text="দুঃখিত, এই মুহূর্তে উত্তর তৈরি করা যায়নি।",
                 kind="agent",
             )
 
@@ -265,6 +369,49 @@ async def trigger_standup(req: StandupRequest):
 def clear_meeting():
     store.clear_feed()
     return {"ok": True, "feed": store.feed}
+
+
+# ---------- Master AI ----------
+
+@app.get("/api/master/diagnose")
+def master_diagnose():
+    return master.diagnose()
+
+
+@app.post("/api/master/heal")
+def master_heal(req: HealRequest):
+    return master.heal(req.actions)
+
+
+@app.post("/api/master/ask")
+async def master_ask(req: AskRequest):
+    return await master.ask(req.question, resolve_api_key(req.gemini_key))
+
+
+@app.get("/api/master/report")
+def master_report():
+    return master.report()
+
+
+@app.post("/api/master/teach")
+def master_teach(req: TeachRequest):
+    try:
+        return {"lesson": master.add_lesson(req.instruction, source="api")}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/master/lessons")
+def master_lessons():
+    return {"count": len(master.kb["lessons"]), "lessons": master.kb["lessons"]}
+
+
+@app.post("/api/master/feedback")
+def master_feedback(req: FeedbackRequest):
+    try:
+        return {"feedback": master.record_feedback(req.message_id, req.score, req.note)}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/")
