@@ -1,29 +1,819 @@
 <!doctype html>
-<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101827"><link rel="manifest" href="/manifest.json"><title>AutoTube AI</title>
-<style>
-*{box-sizing:border-box}body{margin:0;background:#0c1320;color:#edf2fa;font:15px system-ui,Arial}header{padding:18px 16px;background:#141f31;position:sticky;top:0;z-index:2;border-bottom:1px solid #26364c}h1{margin:0;font-size:21px}.sub{color:#9eacc0;font-size:12px;margin-top:4px}.wrap{max-width:760px;margin:auto;padding:14px}.panel{background:#142034;border:1px solid #26364c;border-radius:14px;padding:14px;margin:12px 0}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.engine{background:#1b2a40;border:1px solid #30435e;border-radius:12px;padding:12px;color:#eef;min-height:85px;text-align:left}.engine b{display:block;margin-bottom:5px}.engine small{color:#aab9ce}.engine.active{border-color:#69a8ff;background:#203653}label{display:block;color:#b8c7d9;margin:10px 0 5px}input,textarea{width:100%;padding:12px;border-radius:9px;border:1px solid #40516b;background:#0e1929;color:white;font:inherit}textarea{min-height:130px;resize:vertical}button.primary{background:#3b82f6;color:white;border:0;border-radius:10px;padding:13px 17px;font-weight:700;width:100%;margin-top:12px}button.secondary{background:#27364d;color:#fff;border:1px solid #40516b;border-radius:9px;padding:10px}.result{white-space:pre-wrap;overflow-wrap:anywhere;background:#0a1422;border:1px solid #2a3b53;padding:12px;border-radius:10px;min-height:65px}.muted{color:#9eacc0;font-size:12px}.row{display:flex;gap:8px;align-items:center}.row input{flex:1}#status{font-size:12px;color:#a9bad0;margin-top:8px}@media(max-width:390px){.grid{grid-template-columns:1fr}}
-</style></head><body>
-<header><h1>▶ AutoTube AI</h1><div class="sub">১১টি YouTube workflow · Offline rules · Optional AI connection</div></header>
-<main class="wrap">
-<section class="panel"><b>Backend connection</b><div class="muted">API server URL দিন (যেমন আপনার Render URL)। API Key এখানে লাগবে না; URL ফাঁকা থাকলে Engine চলবে না।</div>
-<label>Backend URL</label><div class="row"><input id="api" placeholder="https://your-api.example.com"><button class="secondary" id="save">Save</button></div><div id="status">Backend not configured</div></section>
-<section class="panel"><b>একটি Engine বেছে নিন</b><div id="engines" class="grid"></div></section>
-<section class="panel"><b id="selected">Engine input</b><label>Prompt / বিষয়</label><textarea id="prompt" placeholder="আপনার ভিডিওর বিষয়, কমেন্ট, অথবা নির্দেশনা লিখুন..."></textarea>
-<label>অতিরিক্ত তথ্য (ঐচ্ছিক JSON)</label><textarea id="context" placeholder='{"transcript":"00:00 Intro..."}' style="min-height:75px"></textarea>
-<button class="primary" id="run">Run Engine</button></section>
-<section class="panel"><b>Result</b><div id="result" class="result">এখানে ফলাফল দেখাবে।</div><button class="secondary" id="copy">Copy result</button><div class="muted">প্রকাশ, কমেন্ট পোস্ট বা ভিডিও পরিবর্তন স্বয়ংক্রিয়ভাবে হবে না। আগে ফলাফল যাচাই করুন।</div></section>
-</main>
-<script>
-const items=[
-["yt-audit","Channel Audit","চ্যানেল অডিট"],["yt-chapters","Chapters","ভিডিও অধ্যায়"],["yt-comment","Comment Manager","কমেন্ট সাজানো"],["yt-edit","Edit Decision List","Dead air ও কাট"],["yt-package","Title & Thumbnail","টাইটেল যাচাই"],["yt-plan","Content Planner","কনটেন্ট পরিকল্পনা"],["yt-retention","Retention Analyzer","দর্শক ধরে রাখা"],["yt-script","Script Writer","স্ক্রিপ্ট ও Hook"],["yt-seo","YouTube SEO","SEO লেখা"],["yt-shorts","Shorts Finder","Shorts খোঁজা"],["yt-viral","Viral Research","ভিডিও তুলনা"]];
-let chosen="yt-script";const $=id=>document.getElementById(id);
-function base(){return $("api").value.trim().replace(/\/+$/,"")}
-function render(){ $("engines").innerHTML=items.map(x=>`<button class="engine ${chosen===x[0]?'active':''}" data-id="${x[0]}"><b>${x[1]}</b><small>${x[2]}</small></button>`).join("");document.querySelectorAll(".engine").forEach(b=>b.onclick=()=>{chosen=b.dataset.id;$("selected").textContent=items.find(x=>x[0]===chosen)[1];render()})}
-$("api").value=localStorage.getItem("autotube_api")||"";$("save").onclick=()=>{localStorage.setItem("autotube_api",base());$("status").textContent=base()?"Saved: "+base():"Backend not configured"};render();
-$("run").onclick=async()=>{if(!base()){ $("result").textContent="প্রথমে Backend URL সেট করুন। API Key ছাড়াই নিয়মভিত্তিক Engine চালাতে Backend দরকার।";return}
-let context={};try{context=$("context").value.trim()?JSON.parse($("context").value):{}}catch(e){$("result").textContent="অতিরিক্ত তথ্যের JSON ভুল হয়েছে।";return}
-$("result").textContent="Running...";try{let r=await fetch(base()+"/api/run",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({engine_id:chosen,prompt:$("prompt").value,context})});let d=await r.json();if(!r.ok)throw new Error(d.detail||"Request failed");$("result").textContent=JSON.stringify(d.result,null,2)}catch(e){$("result").textContent="ত্রুটি: "+e.message+"\\nBackend চালু আছে কি না এবং URL সঠিক কি না দেখুন।"}};
-$("copy").onclick=()=>navigator.clipboard?.writeText($("result").textContent);
-if("serviceWorker"in navigator && location.protocol==="https:")navigator.serviceWorker.register("/sw.js").catch(()=>{});
-</script></body></html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="theme-color" content="#0b0f17">
+  <link rel="manifest" href="/manifest.json">
+  <title>AutoTube AI Studio · Zoom Meeting</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #131a26;
+      --card: #1a2333;
+      --border: #28354b;
+      --text: #eef3fb;
+      --muted: #93a4be;
+      --blue: #3b82f6;
+      --green: #22c55e;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: #101622;
+      border-bottom: 1px solid var(--border);
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; }
+    .pill {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: #1e293b;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .pill.ok { color: #86efac; border-color: #166534; background: #052e16; }
+    .pill.warn { color: #fde68a; border-color: #854d0e; background: #422006; }
+    .top-actions { display: flex; gap: 6px; align-items: center; }
+    .btn {
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 7px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .btn.green { background: #15803d; border-color: #16a34a; color: #fff; }
+    .btn.danger { background: #991b1b; border-color: #dc2626; color: #fff; }
+    .tabs {
+      display: flex;
+      background: #0f1520;
+      border-bottom: 1px solid var(--border);
+      padding: 6px 12px;
+      gap: 6px;
+      overflow-x: auto;
+    }
+    .tab {
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--muted);
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 13px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tab.active { background: var(--card); color: var(--text); border-color: var(--border); }
+    main { flex: 1; max-width: 1100px; width: 100%; margin: 0 auto; padding: 12px; padding-bottom: 92px; }
+    .hidden { display: none !important; }
+
+    /* Zoom Video Grid */
+    .zoom-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .zoom-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .tile {
+      background: var(--surface);
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 10px;
+      cursor: pointer;
+      position: relative;
+      transition: border-color .15s, transform .12s;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 94px;
+    }
+    .tile:hover { border-color: #4b658c; }
+    .tile.selected { border-color: var(--blue); background: #162236; }
+    .tile.speaking { border-color: var(--green); box-shadow: 0 0 0 2px rgba(34,197,94,.22); }
+    .tile.thinking { border-color: var(--amber); }
+    .tile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+      background: #1e293b;
+    }
+    .wave { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+    .wave span {
+      width: 3px;
+      background: var(--green);
+      border-radius: 2px;
+      animation: eq .7s infinite ease-in-out alternate;
+    }
+    .wave span:nth-child(2) { animation-delay: .15s; }
+    .wave span:nth-child(3) { animation-delay: .3s; }
+    @keyframes eq { from { height: 4px; } to { height: 14px; } }
+    .tile-name { font-weight: 700; font-size: 13px; margin-top: 6px; }
+    .tile-role { font-size: 11px; color: var(--muted); }
+    .tile-status {
+      font-size: 10px;
+      margin-top: 6px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tile.speaking .tile-status { color: #86efac; }
+    .tile.thinking .tile-status { color: #fde68a; }
+
+    /* Meeting Transcript */
+    .feed-panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+    }
+    .feed-list {
+      max-height: 360px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      padding-right: 4px;
+    }
+    .msg {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .msg.user { border-left: 4px solid var(--blue); background: #162235; }
+    .msg.director { border-left: 4px solid var(--amber); }
+    .msg.auto_standup { border-left: 4px solid var(--green); }
+    .msg-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 5px;
+      font-size: 12px;
+    }
+    .msg-sender { font-weight: 700; }
+    .msg-time { color: var(--muted); font-size: 11px; }
+    .msg-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; }
+    .msg-actions { display: flex; gap: 6px; margin-top: 7px; }
+    .mini-btn {
+      background: #0f172a;
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    /* Zoom Bottom Dock */
+    .dock {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #101622;
+      border-top: 1px solid var(--border);
+      padding: 8px 10px;
+      z-index: 30;
+    }
+    .dock-inner {
+      max-width: 1100px;
+      margin: 0 auto;
+      display: flex;
+      gap: 7px;
+      align-items: center;
+    }
+    .mic-btn {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: #fff;
+      font-size: 18px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .mic-btn.listening {
+      background: var(--red);
+      border-color: #f87171;
+      animation: pulse 1.1s infinite;
+    }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(239,68,68,.55); }
+      70% { box-shadow: 0 0 0 10px rgba(239,68,68,0); }
+      100% { box-shadow: 0 0 0 0 rgba(239,68,68,0); }
+    }
+    .dock input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b0f17;
+      color: #fff;
+      font: inherit;
+    }
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    label { display: block; color: var(--muted); font-size: 12px; margin: 10px 0 4px; }
+    input.field, textarea.field, select.field {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: #0b0f17;
+      color: #fff;
+      font: inherit;
+    }
+    textarea.field { min-height: 110px; resize: vertical; }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.68);
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      max-width: 480px;
+      width: 100%;
+    }
+    @media (max-width: 520px) {
+      .zoom-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .brand span.txt { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>▶</span>
+      <span class="txt">AutoTube AI Studio</span>
+      <span id="connPill" class="pill">Checking...</span>
+    </div>
+    <div class="top-actions">
+      <span id="timer" class="pill">00:00</span>
+      <button class="btn" id="masterBtn" title="মাস্টার এআই সিস্টেম চেক ও নিজে থেকে মেরামত করবে">🧠 মাস্টার চেক</button>
+      <button class="btn" id="reportBtn" title="সব এজেন্টের রিপোর্ট দেখুন">📋 রিপোর্ট</button>
+      <button class="btn green" id="standupBtn" title="সব এজেন্টের চ্যানেল আপডেট নিন">🔄 Standup</button>
+      <button class="btn" id="openSettings">⚙️ Setup</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="meeting">🎥 Zoom Meeting (১১ এজেন্ট)</button>
+    <button class="tab" data-tab="lab">🧰 Single Agent Lab</button>
+    <button class="tab" data-tab="channel">📺 Channel Profile</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: ZOOM MEETING -->
+    <section id="tab-meeting">
+      <div class="zoom-header">
+        <div>
+          <b id="targetLabel">🎯 Auto Director: কমান্ড দিলে উপযুক্ত এজেন্টরা কথা বলবে</b>
+          <div style="font-size:12px;color:var(--muted)">কোনো নির্দিষ্ট এজেন্টের সাথে কথা বলতে তার টাইল-এ ট্যাপ করুন</div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center">
+          <select id="langSelect" class="btn" aria-label="Language">
+            <option value="bilingual">🌐 বাংলা + EN</option>
+            <option value="bn">🇧🇩 শুধু বাংলা</option>
+            <option value="en">🇺🇸 English</option>
+          </select>
+          <button class="btn" id="ttsToggle">🔊 Voice: ON</button>
+          <button class="btn" id="clearFeedBtn">🗑️ Clear</button>
+        </div>
+      </div>
+
+      <div id="zoomGrid" class="zoom-grid"></div>
+
+      <div class="feed-panel">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <b>💬 Live Meeting Transcript</b>
+          <span id="channelBadge" class="pill">Channel: Loading...</span>
+        </div>
+        <div id="feedList" class="feed-list"></div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SINGLE AGENT LAB -->
+    <section id="tab-lab" class="hidden">
+      <div class="panel">
+        <b>একটি এজেন্ট বেছে নিন</b>
+        <select id="labAgent" class="field" style="margin-top:8px"></select>
+        <label>Prompt / নির্দেশনা (বাংলা বা ইংরেজিতে লিখুন)</label>
+        <textarea id="labPrompt" class="field" placeholder="যেমন: আমার নতুন ভিডিওর জন্য ৫টি ভাইরাল হুক ও স্ক্রিপ্ট আউটলাইন লিখে দাও..."></textarea>
+        <label>অতিরিক্ত ডেটা (ঐচ্ছিক JSON — যেমন transcript বা csv)</label>
+        <textarea id="labContext" class="field" style="min-height:70px" placeholder='{"transcript":"00:00 Intro..."}'></textarea>
+        <button class="btn primary" id="labRunBtn" style="width:100%;margin-top:10px;padding:11px">▶ Run Selected Agent</button>
+      </div>
+      <div class="panel">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <b>Agent Output</b>
+          <div style="display:flex;gap:6px">
+            <button class="mini-btn" id="labSpeakBtn">🔊 Speak</button>
+            <button class="mini-btn" id="labCopyBtn">📋 Copy</button>
+          </div>
+        </div>
+        <pre id="labResult" style="white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;color:#dbeafe">এখানে ফলাফল দেখাবে।</pre>
+      </div>
+    </section>
+
+    <!-- TAB 3: CHANNEL PROFILE -->
+    <section id="tab-channel" class="hidden">
+      <div class="panel">
+        <b>📺 আপনার YouTube চ্যানেলের তথ্য সেভ করুন</b>
+        <div style="font-size:12px;color:var(--muted);margin-top:4px">সব ১১টি AI এজেন্ট চ্যানেল নিয়ে সার্বক্ষণিক কাজ করার সময় এই তথ্য ব্যবহার করবে।</div>
+        <label>Channel Name</label>
+        <input id="chName" class="field" placeholder="যেমন: Sujon Tech Bangla">
+        <label>Channel Handle / URL</label>
+        <input id="chHandle" class="field" placeholder="@sujontech">
+        <label>Niche / Topic</label>
+        <input id="chNiche" class="field" placeholder="AI Tools, Tech Tutorials, Mobile Productivity">
+        <label>Target Audience</label>
+        <input id="chAudience" class="field" placeholder="বাংলাদেশ ও ভারতের বাংলাভাষী দর্শক">
+        <label>Primary Language</label>
+        <input id="chLanguage" class="field" placeholder="Bangla + English">
+        <label>Current Channel Goals</label>
+        <textarea id="chGoals" class="field" style="min-height:70px" placeholder="প্রতি সপ্তাহে ২টি লং ভিডিও ও ৫টি শর্টস, CTR ৮%+ করা"></textarea>
+        <label>Voice & Style Notes (আপনি কীভাবে কথা বলেন)</label>
+        <textarea id="chVoice" class="field" style="min-height:70px" placeholder="সহজ বাংলায়, অযথা হাইপ ছাড়া সরাসরি কাজের কথা"></textarea>
+        <button class="btn primary" id="saveChannelBtn" style="width:100%;margin-top:12px;padding:11px">💾 Save Channel Profile</button>
+        <div id="channelSaveStatus" style="font-size:12px;color:#86efac;margin-top:6px"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ZOOM BOTTOM CONTROL BAR -->
+  <div class="dock">
+    <div class="dock-inner">
+      <button id="micBtn" class="mic-btn" title="ভয়েসে কমান্ড দিন">🎙️</button>
+      <input id="cmdInput" placeholder="কমান্ড দিন, যেমন: স্ক্রিপ্ট লেখো / শেখো: ভিডিও ৮ মিনিটের হবে / সমস্যা আছে কি? (অথবা মাইকে বলুন)..." />
+      <button id="sendBtn" class="btn primary" style="padding:10px 14px">Send</button>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b>⚙️ Backend & API Setup</b>
+        <button class="btn" id="closeSettings">✕</button>
+      </div>
+      <label>Render / Backend Server URL</label>
+      <input id="apiUrlInput" class="field" placeholder="https://your-app.onrender.com">
+      <div style="font-size:11px;color:var(--muted);margin-top:4px">ওয়েবে চালালে খালি রাখলেও অটো কাজ করবে; Android APK-এর জন্য আপনার Render URL দিন।</div>
+      <label>Optional Gemini API Key (শুধু আপনার ফোনে সেভ থাকবে)</label>
+      <input id="geminiKeyInput" type="password" class="field" placeholder="AIza... (Render-এ সেট করা থাকলে এটি খালি রাখুন)">
+      <div style="display:flex;gap:8px;margin-top:14px">
+        <button class="btn primary" id="saveSettingsBtn" style="flex:1">Save & Connect</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const DEFAULT_AGENTS = [
+      {id:"yt-audit", name:"Channel Audit", bn_role:"চ্যানেল অডিটর", avatar:"🔍"},
+      {id:"yt-script", name:"Script Writer", bn_role:"স্ক্রিপ্ট ও হুক স্পেশালিস্ট", avatar:"✍️"},
+      {id:"yt-package", name:"Title & Thumbnail", bn_role:"টাইটেল ও থাম্বনেইল আর্কিটেক্ট", avatar:"🎨"},
+      {id:"yt-seo", name:"YouTube SEO", bn_role:"এসইও ও সার্চ এক্সপার্ট", avatar:"📈"},
+      {id:"yt-plan", name:"Content Planner", bn_role:"কনটেন্ট প্ল্যানার", avatar:"📅"},
+      {id:"yt-shorts", name:"Shorts Finder", bn_role:"শর্টস স্ট্র্যাটেজিস্ট", avatar:"⚡"},
+      {id:"yt-viral", name:"Viral Research", bn_role:"ভাইরাল রিসার্চার", avatar:"🚀"},
+      {id:"yt-retention", name:"Retention Analyzer", bn_role:"রিটেনশন অ্যানালিস্ট", avatar:"📊"},
+      {id:"yt-edit", name:"Edit Decision List", bn_role:"ভিডিও এডিট ডিরেক্টর", avatar:"🎬"},
+      {id:"yt-chapters", name:"Chapter Generator", bn_role:"চ্যাপ্টার ম্যানেজার", avatar:"⏱️"},
+      {id:"yt-comment", name:"Comment Manager", bn_role:"কমিউনিটি ম্যানেজার", avatar:"💬"}
+    ];
+
+    let agents = [...DEFAULT_AGENTS];
+    let agentStates = {};
+    let selectedTarget = "auto";
+    let autoSpeak = true;
+    let lastSpokenId = null;
+    let startTime = Date.now();
+
+    function getApiBase() {
+      const saved = (localStorage.getItem("autotube_api") || "").trim().replace(/\/+$/, "");
+      if (saved) return saved;
+      // In the Android (Capacitor) APK the page origin is https://localhost, not the backend,
+      // so the user must set the Backend URL in Setup instead of calling itself.
+      if (window.Capacitor) return "";
+      if (location.protocol.startsWith("http")) return location.origin;
+      return "";
+    }
+    function getLocalGeminiKey() {
+      return (localStorage.getItem("autotube_gemini_key") || "").trim();
+    }
+
+    // Meeting Timer
+    setInterval(() => {
+      const sec = Math.floor((Date.now() - startTime) / 1000);
+      const m = String(Math.floor(sec / 60)).padStart(2, "0");
+      const s = String(sec % 60).padStart(2, "0");
+      $("timer").textContent = `${m}:${s}`;
+    }, 1000);
+
+    // Tabs
+    document.querySelectorAll(".tab").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+        btn.classList.add("active");
+        ["meeting", "lab", "channel"].forEach(name => {
+          $("tab-" + name).classList.toggle("hidden", btn.dataset.tab !== name);
+        });
+      };
+    });
+
+    // TTS (Free Web Speech Synthesis)
+    function speakText(text) {
+      if (!("speechSynthesis" in window) || !text) return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(text);
+      const hasBangla = /[\u0980-\u09FF]/.test(text);
+      utter.lang = hasBangla ? "bn-BD" : "en-US";
+      utter.rate = 1.02;
+      window.speechSynthesis.speak(utter);
+    }
+
+    $("ttsToggle").onclick = () => {
+      autoSpeak = !autoSpeak;
+      $("ttsToggle").textContent = autoSpeak ? "🔊 Voice: ON" : "🔇 Voice: OFF";
+      if (!autoSpeak && "speechSynthesis" in window) window.speechSynthesis.cancel();
+    };
+
+    // Voice Recognition (Free Web Speech API)
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let isListening = false;
+    if (SpeechRec) {
+      recognition = new SpeechRec();
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (e) => {
+        const transcript = e.results[0][0].transcript;
+        $("cmdInput").value = transcript;
+        sendMeetingCommand();
+      };
+      recognition.onend = () => {
+        isListening = false;
+        $("micBtn").classList.remove("listening");
+      };
+      recognition.onerror = () => {
+        isListening = false;
+        $("micBtn").classList.remove("listening");
+      };
+    }
+
+    $("micBtn").onclick = () => {
+      if (!recognition) {
+        alert("এই ব্রাউজারে সরাসরি ভয়েস ইনপুট সাপোর্ট নেই; কীবোর্ডের মাইক ব্যবহার করুন অথবা লিখে পাঠান।");
+        return;
+      }
+      if (isListening) {
+        recognition.stop();
+        return;
+      }
+      const lang = $("langSelect").value;
+      recognition.lang = lang === "en" ? "en-US" : "bn-BD";
+      isListening = true;
+      $("micBtn").classList.add("listening");
+      recognition.start();
+    };
+
+    function renderGrid() {
+      $("zoomGrid").innerHTML = agents.map(a => {
+        const st = agentStates[a.id] || { status: "idle", last_task: "Ready" };
+        const isSelected = selectedTarget === a.id;
+        const isSpeaking = st.status === "speaking";
+        const isThinking = st.status === "thinking";
+        return `
+          <div class="tile ${isSelected ? "selected" : ""} ${isSpeaking ? "speaking" : ""} ${isThinking ? "thinking" : ""}" data-id="${a.id}">
+            <div class="tile-top">
+              <div class="avatar">${a.avatar || "🤖"}</div>
+              ${isSpeaking ? '<div class="wave"><span></span><span></span><span></span></div>' : `<span class="pill">${st.status || "idle"}</span>`}
+            </div>
+            <div>
+              <div class="tile-name">${a.name}</div>
+              <div class="tile-role">${a.bn_role || ""}</div>
+              <div class="tile-status">${st.last_task || "Ready in meeting"}</div>
+            </div>
+          </div>`;
+      }).join("");
+
+      document.querySelectorAll(".tile").forEach(el => {
+        el.onclick = () => {
+          const id = el.dataset.id;
+          selectedTarget = (selectedTarget === id) ? "auto" : id;
+          if (selectedTarget === "auto") {
+            $("targetLabel").textContent = "🎯 Auto Director: কমান্ড দিলে উপযুক্ত এজেন্টরা কথা বলবে";
+          } else {
+            const ag = agents.find(x => x.id === id);
+            $("targetLabel").textContent = `🎙️ Direct Speaker: ${ag.name} (${ag.bn_role})`;
+          }
+          renderGrid();
+        };
+      });
+    }
+
+    function renderLabSelect() {
+      $("labAgent").innerHTML = agents.map(a => `<option value="${a.id}">${a.avatar || ""} ${a.name} — ${a.bn_role}</option>`).join("");
+    }
+
+    function renderFeed(feed) {
+      const el = $("feedList");
+      el.innerHTML = (feed || []).map(m => {
+        const time = m.timestamp ? new Date(m.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+        return `
+          <div class="msg ${m.kind || "agent"}">
+            <div class="msg-head">
+              <span class="msg-sender">${m.sender_name} <span style="color:var(--muted);font-weight:400">(${m.sender_role})</span></span>
+              <span class="msg-time">${time}</span>
+            </div>
+            <div class="msg-body">${escapeHtml(m.text)}</div>
+            <div class="msg-actions">
+              <button class="mini-btn" onclick='speakText(${JSON.stringify(m.spoken_text || m.text)})'>🔊 শুনুন</button>
+              <button class="mini-btn" onclick='navigator.clipboard?.writeText(${JSON.stringify(m.text)})'>📋 Copy</button>
+              ${m.kind === "user" ? "" : `
+                <button class="mini-btn" title="ভালো হয়েছে" onclick="sendFeedback('${m.id}', 1)">👍</button>
+                <button class="mini-btn" title="ভালো হয়নি, কী ভুল ছিল লিখুন" onclick="sendFeedback('${m.id}', -1)">👎</button>`}
+            </div>
+          </div>`;
+      }).join("");
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    }
+
+    async function apiFetch(path, options = {}) {
+      const base = getApiBase();
+      if (!base) throw new Error("Backend URL সেট করা হয়নি। উপরে ⚙️ Setup-এ ক্লিক করুন।");
+      const res = await fetch(base + path, {
+        ...options,
+        headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+      });
+      // Non-JSON bodies (e.g. a proxy/hosting error page while the server wakes up) must not
+      // surface as a cryptic JSON parse error.
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const detail = typeof data.detail === "string" ? data.detail : "";
+        throw new Error(detail || `Backend error (HTTP ${res.status})`);
+      }
+      return data;
+    }
+
+    async function syncAll() {
+      try {
+        const health = await apiFetch("/api/health");
+        const hasKey = health.gemini_configured || Boolean(getLocalGeminiKey());
+        $("connPill").textContent = hasKey ? "● Gemini Live" : "● Offline Rules";
+        $("connPill").className = hasKey ? "pill ok" : "pill warn";
+
+        const eng = await apiFetch("/api/engines");
+        agents = eng.engines || DEFAULT_AGENTS;
+        renderLabSelect();
+
+        const feedData = await apiFetch("/api/meeting/feed");
+        agentStates = feedData.agent_states || {};
+        renderGrid();
+        renderFeed(feedData.feed || []);
+        if (feedData.channel) {
+          $("channelBadge").textContent = "Channel: " + (feedData.channel.name || "Not Set");
+          $("chName").value = feedData.channel.name || "";
+          $("chHandle").value = feedData.channel.handle || "";
+          $("chNiche").value = feedData.channel.niche || "";
+          $("chAudience").value = feedData.channel.audience || "";
+          $("chLanguage").value = feedData.channel.language || "";
+          $("chGoals").value = feedData.channel.goals || "";
+          $("chVoice").value = feedData.channel.voice_notes || "";
+        }
+      } catch (err) {
+        $("connPill").textContent = "● Disconnected";
+        $("connPill").className = "pill warn";
+      }
+    }
+
+    async function sendMeetingCommand() {
+      const cmd = $("cmdInput").value.trim();
+      if (!cmd) return;
+      $("cmdInput").value = "";
+      $("sendBtn").disabled = true;
+      $("sendBtn").textContent = "...";
+      try {
+        const data = await apiFetch("/api/meeting/command", {
+          method: "POST",
+          body: JSON.stringify({
+            command: cmd,
+            target_agent: selectedTarget,
+            language: $("langSelect").value,
+            gemini_key: getLocalGeminiKey() || null,
+          }),
+        });
+        agentStates = data.agent_states || agentStates;
+        renderGrid();
+        const feedData = await apiFetch("/api/meeting/feed");
+        renderFeed(feedData.feed || []);
+        if (autoSpeak && data.replies && data.replies.length) {
+          const first = data.replies[0];
+          if (first.id !== lastSpokenId) {
+            lastSpokenId = first.id;
+            speakText(first.spoken_text || first.text);
+          }
+        }
+      } catch (err) {
+        alert("ত্রুটি: " + err.message);
+      } finally {
+        $("sendBtn").disabled = false;
+        $("sendBtn").textContent = "Send";
+      }
+    }
+
+    $("sendBtn").onclick = sendMeetingCommand;
+    $("cmdInput").addEventListener("keydown", e => { if (e.key === "Enter") sendMeetingCommand(); });
+
+    // Quick commands to the Master AI (diagnose, self-repair, report).
+    async function sendMasterCommand(cmd) {
+      try {
+        const data = await apiFetch("/api/meeting/command", {
+          method: "POST",
+          body: JSON.stringify({ command: cmd, target_agent: "master", language: $("langSelect").value, gemini_key: getLocalGeminiKey() || null }),
+        });
+        agentStates = data.agent_states || agentStates;
+        renderGrid();
+        const feedData = await apiFetch("/api/meeting/feed");
+        renderFeed(feedData.feed || []);
+        if (autoSpeak && data.replies && data.replies.length) {
+          const first = data.replies[0];
+          if (first.id !== lastSpokenId) { lastSpokenId = first.id; speakText(first.spoken_text || first.text); }
+        }
+      } catch (err) {
+        alert("Master error: " + err.message);
+      }
+    }
+    $("masterBtn").onclick = () => sendMasterCommand("মাস্টার চেক করো এবং সমস্যা থাকলে ঠিক করো");
+    $("reportBtn").onclick = () => sendMasterCommand("সবার রিপোর্ট দাও");
+
+    // Feedback teaches the Master: 👍 keeps the style, 👎 with a note becomes a standing instruction.
+    async function sendFeedback(messageId, score) {
+      let note = "";
+      if (score < 0) {
+        note = window.prompt("কী ভুল ছিল? এক লাইনে লিখুন (এটি ভবিষ্যতের জন্য শেখা হবে):") || "";
+      }
+      try {
+        await apiFetch("/api/master/feedback", {
+          method: "POST",
+          body: JSON.stringify({ message_id: messageId, score, note }),
+        });
+        alert(score > 0 ? "ধন্যবাদ! এই ধরনের উত্তর আরও ভালোভাবে দেওয়ার চেষ্টা হবে।" : "ধন্যবাদ! পরের বার এটি মাথায় রাখা হবে।");
+      } catch (err) {
+        alert("Feedback error: " + err.message);
+      }
+    }
+    window.sendFeedback = sendFeedback;
+
+    $("standupBtn").onclick = async () => {
+      $("standupBtn").textContent = "⏳ Running...";
+      try {
+        await apiFetch("/api/meeting/standup", {
+          method: "POST",
+          body: JSON.stringify({ gemini_key: getLocalGeminiKey() || null }),
+        });
+        await syncAll();
+      } catch (err) {
+        alert("Standup error: " + err.message);
+      } finally {
+        $("standupBtn").textContent = "🔄 Standup";
+      }
+    };
+
+    $("clearFeedBtn").onclick = async () => {
+      await apiFetch("/api/meeting/clear", { method: "POST", body: "{}" });
+      await syncAll();
+    };
+
+    // Single Agent Lab
+    $("labRunBtn").onclick = async () => {
+      let context = {};
+      try {
+        context = $("labContext").value.trim() ? JSON.parse($("labContext").value) : {};
+      } catch {
+        $("labResult").textContent = "অতিরিক্ত তথ্যের JSON ফরম্যাট ভুল হয়েছে।";
+        return;
+      }
+      $("labResult").textContent = "Agent কাজ করছে...";
+      try {
+        const d = await apiFetch("/api/run", {
+          method: "POST",
+          body: JSON.stringify({
+            engine_id: $("labAgent").value,
+            prompt: $("labPrompt").value,
+            context,
+            language: $("langSelect").value,
+            gemini_key: getLocalGeminiKey() || null,
+          }),
+        });
+        $("labResult").textContent = d.result.reply || JSON.stringify(d.result, null, 2);
+      } catch (err) {
+        $("labResult").textContent = "ত্রুটি: " + err.message;
+      }
+    };
+    $("labSpeakBtn").onclick = () => speakText($("labResult").textContent);
+    $("labCopyBtn").onclick = () => navigator.clipboard?.writeText($("labResult").textContent);
+
+    // Channel Profile Save
+    $("saveChannelBtn").onclick = async () => {
+      try {
+        await apiFetch("/api/channel", {
+          method: "POST",
+          body: JSON.stringify({
+            name: $("chName").value,
+            handle: $("chHandle").value,
+            niche: $("chNiche").value,
+            audience: $("chAudience").value,
+            language: $("chLanguage").value,
+            goals: $("chGoals").value,
+            voice_notes: $("chVoice").value,
+          }),
+        });
+        $("channelSaveStatus").textContent = "✅ চ্যানেল প্রোফাইল সেভ হয়েছে! সব এজেন্ট এখন আপডেটেড।";
+        await syncAll();
+      } catch (err) {
+        $("channelSaveStatus").textContent = "❌ " + err.message;
+      }
+    };
+
+    // Settings Modal
+    $("openSettings").onclick = () => {
+      $("apiUrlInput").value = localStorage.getItem("autotube_api") || getApiBase();
+      $("geminiKeyInput").value = getLocalGeminiKey();
+      $("settingsModal").classList.remove("hidden");
+    };
+    $("closeSettings").onclick = () => $("settingsModal").classList.add("hidden");
+    $("saveSettingsBtn").onclick = async () => {
+      localStorage.setItem("autotube_api", $("apiUrlInput").value.trim().replace(/\/+$/, ""));
+      localStorage.setItem("autotube_gemini_key", $("geminiKeyInput").value.trim());
+      $("settingsModal").classList.add("hidden");
+      await syncAll();
+    };
+
+    renderGrid();
+    renderLabSelect();
+    syncAll();
+    setInterval(syncAll, 15000);
+
+    if ("serviceWorker" in navigator && location.protocol === "https:") {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>
