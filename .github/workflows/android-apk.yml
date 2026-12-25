@@ -7,6 +7,9 @@ on:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,7 +21,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -26,22 +29,34 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Install dependencies
-        run: |
-          npm install --prefix web
-          npm install -g @capacitor/cli
+      - name: Install Web Dependencies
+        run: npm install --prefix web
 
-      - name: Build web app
+      - name: Build Web App
         run: |
           cd web
           npm run build --if-present
           cd ..
+          mkdir -p www
+          cp -R web/www/. www/
+
+      - name: Install Capacitor
+        run: |
+          npm install --no-save \
+            @capacitor/core@6.2.0 \
+            @capacitor/cli@6.2.0 \
+            @capacitor/android@6.2.0
+
+      - name: Add Android Platform
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
 
       - name: Sync Capacitor Android
-        run: |
-          npx cap sync android
+        run: npx cap sync android
 
-      - name: Build APK
+      - name: Build Android APK
         run: |
           cd android
           chmod +x gradlew
