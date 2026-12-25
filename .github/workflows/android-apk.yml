@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Node.js
@@ -33,38 +33,32 @@ jobs:
         run: npm install --prefix web
 
       - name: Build Web App
-        run: |
-          cd web
-          npm run build --if-present
-          cd ..
-          mkdir -p www
-          cp -R web/www/. www/
+        run: npm run build --prefix web
 
-      - name: Install Capacitor
-        run: |
-          npm install --no-save \
-            @capacitor/core@6.2.0 \
-            @capacitor/cli@6.2.0 \
-            @capacitor/android@6.2.0
+      - name: Prepare Capacitor Config
+        run: cp capacitor.config.json web/capacitor.config.json
 
       - name: Add Android Platform
+        working-directory: web
         run: |
           if [ ! -d android ]; then
             npx cap add android
           fi
 
       - name: Sync Capacitor Android
+        working-directory: web
         run: npx cap sync android
 
       - name: Build Android APK
+        working-directory: web/android
         run: |
-          cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon
 
-      - name: Upload APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: AutoTube-Android-APK
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: web/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+          retention-days: 14
