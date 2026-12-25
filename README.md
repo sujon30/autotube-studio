@@ -75,17 +75,17 @@ GitHub-hosted runner quotas and policy apply. The generated debug APK is for tes
 | `AUTO_LOOP_MINUTES` | `10` | Interval between timed check-ins (minimum 1). |
 | `MASTER_CHECK_MINUTES` | `15` | How often the Master AI self-checks and repairs. Makes no Gemini calls. |
 
-Android APK: the app runs inside a WebView and cannot reach the backend by default. Open ⚙️ Setup and paste your deployed backend URL.
+Android APK: the app runs inside a WebView and cannot reach the backend by default. Open 鈿欙笍 Setup and paste your deployed backend URL.
 
 ## Master AI (self-check, repair, learn, explain)
 
-The Master AI is a built-in agent (`master_agent.py`). Talk to it from the meeting chat, or use the 🧠 মাস্টার চেক and 📋 রিপোর্ট buttons.
+The Master AI is a built-in agent (`master_agent.py`). Talk to it from the meeting chat, or use the 馃 唳唳膏唳熰唳� 唳氞唳� and 馃搵 唳班唳唳班唳� buttons.
 
 What it does:
 
 - **Checks itself:** runs every engine on fixed test inputs, and checks the saved state, the data folder, stuck agents and recent errors.
 - **Repairs itself, safely:** only whitelisted, reversible fixes. It resets stuck agents, moves a corrupt state file aside (keeping a backup) and recreates the data folder. It never rewrites code on the running server.
-- **Learns from you:** type `শেখো: <instruction>` to save a standing rule. 👍 and 👎 feedback also teaches it; a 👎 with a note becomes a rule. The most relevant rules are added to every agent's prompt. This is retrieval-based memory, not retraining the model.
+- **Learns from you:** type `唳多唳栢: <instruction>` to save a standing rule. 馃憤 and 馃憥 feedback also teaches it; a 馃憥 with a note becomes a rule. The most relevant rules are added to every agent's prompt. This is retrieval-based memory, not retraining the model.
 - **Explains step by step:** for any problem it cannot fix itself, it gives numbered, beginner-level steps.
 - **Reports:** one status view across all engines.
 
@@ -99,3 +99,12 @@ Limits to know:
 ## Security before public launch
 
 Restrict CORS to your app/site origins, add authentication and rate limiting, protect YouTube OAuth tokens, and never commit `.env`, API keys, refresh tokens or signing keys. The starter's permissive CORS is development-only.
+
+
+## Video Studio (image-motion MP4)
+The Android UI includes a Video Studio tab. The backend accepts a Bengali/English script and up to 20 user-provided JPG/PNG/WEBP images, creates gentle motion clips with FFmpeg, generates narration with gTTS, burns subtitles, and returns an MP4 download.
+- Requires FFmpeg on the backend host.
+- gTTS requires outbound internet access and is a free web service, not an offline voice model or an uptime guarantee.
+- Render free instances may not have FFmpeg installed, may sleep, and may run out of memory/time for longer videos. This feature is best tested on a host with FFmpeg and sufficient temporary disk.
+- Uploaded images and rendered files are stored under `data/video_studio`; on ephemeral hosts they may be lost after restart/redeploy.
+- No generative-video model is bundled; motion is applied to still images.
