@@ -1,5 +1,11 @@
 import asyncio
 import os
+import re
+import json
+import shutil
+import subprocess
+import uuid
+from datetime import datetime, timezone
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from typing import Any, Optional
@@ -7,12 +13,18 @@ from typing import Any, Optional
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
+from fastapi import BackgroundTasks, UploadFile, File, Form
 from pydantic import BaseModel, Field
 
 from agent_runtime import GEMINI_MODEL, resolve_api_key, route_agents_with_gemini
 from engine_manager import ENGINE_CATALOG, EngineManager
 from master_agent import MasterAgent
 from meeting_store import MeetingStore
+
+try:
+    from gtts import gTTS
+except Exception:
+    gTTS = None
 
 BASE_DIR = Path(__file__).resolve().parent
 manager = EngineManager(BASE_DIR)
@@ -346,89 +358,4 @@ async def meeting_command(req: MeetingCommandRequest):
                 sender_name=meta["name"],
                 sender_role=meta["bn_role"],
                 text=f"দুঃখিত, এই মুহূর্তে উত্তর তৈরি করা যায়নি: {exc}",
-                spoken_text="দুঃখিত, এই মুহূর্তে উত্তর তৈরি করা যায়নি।",
-                kind="agent",
-            )
-
-    replies = await asyncio.gather(*[_run_one(aid) for aid in selected_ids])
-    return {
-        "user_message": user_msg,
-        "selected_agents": selected_ids,
-        "replies": list(replies),
-        "agent_states": store.agent_states,
-    }
-
-
-@app.post("/api/meeting/standup")
-async def trigger_standup(req: StandupRequest):
-    messages = await _run_proactive_tick(["yt-audit", "yt-plan", "yt-viral"], api_key_override=req.gemini_key)
-    return {"count": len(messages), "messages": messages, "agent_states": store.agent_states}
-
-
-@app.post("/api/meeting/clear")
-def clear_meeting():
-    store.clear_feed()
-    return {"ok": True, "feed": store.feed}
-
-
-# ---------- Master AI ----------
-
-@app.get("/api/master/diagnose")
-def master_diagnose():
-    return master.diagnose()
-
-
-@app.post("/api/master/heal")
-def master_heal(req: HealRequest):
-    return master.heal(req.actions)
-
-
-@app.post("/api/master/ask")
-async def master_ask(req: AskRequest):
-    return await master.ask(req.question, resolve_api_key(req.gemini_key))
-
-
-@app.get("/api/master/report")
-def master_report():
-    return master.report()
-
-
-@app.post("/api/master/teach")
-def master_teach(req: TeachRequest):
-    try:
-        return {"lesson": master.add_lesson(req.instruction, source="api")}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/master/lessons")
-def master_lessons():
-    return {"count": len(master.kb["lessons"]), "lessons": master.kb["lessons"]}
-
-
-@app.post("/api/master/feedback")
-def master_feedback(req: FeedbackRequest):
-    try:
-        return {"feedback": master.record_feedback(req.message_id, req.score, req.note)}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/")
-def home():
-    return FileResponse(BASE_DIR / "web" / "index.html")
-
-
-@app.get("/manifest.json")
-def manifest():
-    return FileResponse(BASE_DIR / "web" / "manifest.json")
-
-
-@app.get("/sw.js")
-def service_worker():
-    return FileResponse(BASE_DIR / "web" / "sw.js", media_type="application/javascript")
-
-
-@app.get("/health")
-def health_alias():
-    return {"ok": True}
+                spoken_text="দুঃখিত, এই মুহূর্তে উত্তর তৈর
